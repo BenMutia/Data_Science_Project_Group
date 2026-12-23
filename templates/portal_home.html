@@ -1,0 +1,85 @@
+{% extends "portal_base.html" %}
+{% load loan_extras %}
+{% block title %}Overview | {{ company_name }}{% endblock %}
+{% block portal %}
+{% include "_hello.html" with subtitle="Here is where your account stands today" %}
+
+{% if cflag %}
+<div class="flag {{ cflag.state }}" role="alert">
+  {% if cflag.state == "overdue" %}
+    <b>Contribution due: KSh {{ cflag.amount|money }}</b>
+    <p>{% for m in cflag.months %}{{ m|date:"F Y" }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if cflag.count == 1 %}, due {{ cflag.since|date:"j M" }}{% else %} &ndash; {{ cflag.count }} months unpaid since {{ cflag.since|date:"j M Y" }}{% endif %}.
+      {% if cflag.days == 0 %}It is due today.{% else %}It is {{ cflag.days }} day{{ cflag.days|pluralize }} overdue.{% endif %}</p>
+  {% else %}
+    <b>Contribution due on {{ cflag.since|date:"j M" }}</b>
+    <p>KSh {{ cflag.amount|money }} for {{ cflag.since|date:"F Y" }} is due in {{ cflag.days }} day{{ cflag.days|pluralize }}.</p>
+  {% endif %}
+  <a class="btn amber" href="{% url 'portal_pay' %}">Pay my contribution</a>
+</div>
+{% endif %}
+
+<div class="kpis">
+  <div class="kpi red"><b>{{ loans.owed|money|default:"0" }}</b><span>Loan you owe today</span></div>
+  <div class="kpi amber only-narrow"><b>{{ loans.open|length }}</b><span>Open loans</span></div>
+  <div class="kpi green"><b>{{ loans.settled }}</b><span>Loans settled</span></div>
+  <div class="kpi"><b>{{ loans.borrowable|money|default:"0" }}</b><span>You can still borrow (limit {{ loans.limit|money }})</span></div>
+  {% if client.is_member %}
+  <div class="kpi green"><b>{{ contrib.paid_total|money|default:"0" }}</b><span>Contributions saved</span></div>
+  <div class="kpi {% if contrib.overdue_total %}red{% else %}green{% endif %}"><b>{{ contrib.overdue_total|money|default:"0" }}</b><span>Contributions due now</span></div>
+  {% endif %}
+</div>
+
+{% include "_open_loans.html" %}
+{% if div %}
+<section class="panel dividend">
+  <h2>Your dividend &ndash; {{ div.name }}</h2>
+  <p class="big"><b>KES {{ div.each|money|default:"0" }}</b> <span class="muted small">earned so far</span></p>
+  {% if div.payout %}<p class="paid-line"><b>Disbursed to you: KES {{ div.payout.amount|money }}</b> <span class="muted small">on {{ div.payout.paid_on|date:"j M Y" }}</span></p>{% endif %}
+  <p class="muted small">{{ div.percent|floatformat:"-2" }}% of the interest on loans fully paid between {{ div.start|date:"j M Y" }} and {% if div.end %}{{ div.end|date:"j M Y" }}{% else %}today{% endif %} (KES {{ div.earned|money|default:"0" }}), shared equally between {{ div.sharers }} members. It grows as more loans from this period are paid.</p>
+</section>
+{% endif %}
+{% if group %}
+<section class="panel">
+  <h2>Our group accounts</h2>
+  <div class="kpis">
+    <div class="kpi"><b>{{ group.ncba|money|default:"0" }}</b><span>NCBA account balance</span></div>
+    <div class="kpi green"><b>{{ group.mmf|money|default:"0" }}</b><span>Current NCBA MMF balance</span></div>
+    <div class="kpi green"><b>{{ group.projected|money|default:"0" }}</b><span>Proj. total accounts (all loans paid)</span></div>
+  </div>
+  {% if group.standing_on %}<p class="muted small">Every month on the {{ group.standing_day }}th, {{ group.standing_amount|money }} moves from the NCBA account into the MMF by standing order (the NCBA balance goes down by that amount and the MMF goes up). Next: {{ group.next_date|date:"j M Y" }}.
+    {% for e in group.recent %}{% if forloop.first %}Last moved: {% else %}, {% endif %}{{ e.created_at|date:"j M Y" }}{% endfor %}</p>{% endif %}
+  <p class="muted small">Projected total accounts = total treasury (M-PESA float + NCBA) + all outstanding loans with interest + the MMF balance.</p>
+</section>
+{% endif %}
+{% if trend %}
+<section class="panel ins"><h2>My savings trend</h2>{{ trend }}
+  <p class="small"><a href="{% url 'portal_insights' %}">See all my insights &rarr;</a></p></section>
+{% endif %}
+<div class="cta-row">
+  <a class="btn amber" href="{% url 'portal_pay' %}">{% include "icon.html" with name="upload" %} Make a payment</a>
+  <a class="btn light" href="{% url 'client_loans' %}">View my loans</a>
+  {% if client.is_member %}<a class="btn light" href="{% url 'portal_contributions' %}">View my contributions</a>{% endif %}
+</div>
+
+<div class="two-col">
+  {% if client.is_member %}
+  <section class="panel">
+    <h2>Contributions</h2>
+    <div class="meter" role="img" aria-label="{{ contrib.months_paid }} of {{ contrib.months_due }} months paid"><i style="width:{{ pct }}%"></i></div>
+    <p class="muted">{{ contrib.months_paid }} of {{ contrib.months_due }} months paid so far ({{ pct }}%).
+      {% if contrib.advance %}You have paid {{ contrib.advance|money }} in advance.{% endif %}</p>
+    {% if contrib.overdue_count %}
+      <p class="warn">{{ contrib.overdue_count }} month{{ contrib.overdue_count|pluralize }} unpaid &ndash; {{ contrib.overdue_total|money }} due now.</p>
+    {% elif contrib.next %}
+      <p class="ok">You are up to date. Next: {{ contrib.next.due_date|date:"j M Y" }} &ndash; {{ contrib.next.amount_due|money }}.</p>
+    {% else %}<p class="ok">You are up to date.</p>{% endif %}
+  </section>
+  {% endif %}
+</div>
+
+<section class="panel">
+  <h2>Recent payments</h2>
+  {% include "_payment_table.html" with payments=recent %}
+  <p><a href="{% url 'payments_list' %}">See all my payments &rarr;</a></p>
+</section>
+{% endblock %}

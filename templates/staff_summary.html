@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% load loan_extras %}
+{% block title %}Summary dashboard | {{ company_name }}{% endblock %}
+{% block content %}
+<div class="wrap">
+  <div class="page-head"><h1>Summary dashboard</h1>
+    <span><a class="btn light small" href="{% url 'staff_workbook' %}">Upload workbook</a> <a class="btn light small" href="{% url 'staff_dashboard' %}">&larr; Loan report</a></span></div>
+  <p class="muted">Worked out live from the loans, contributions and balances on the website, laid out like the workbook's Summary Dashboard.{% if last_upload %} Last workbook loaded {{ last_upload.applied_at|date:"j M Y H:i" }} ({{ last_upload.filename }}).{% endif %}</p>
+  <h2>Treasury statistics</h2>
+  <div class="kpis">
+    <div class="kpi"><b>{{ site.ncba_balance|money|default:"0" }}</b><span>NCBA account balance</span></div>
+    <div class="kpi"><b>{{ site.mpesa_float_balance|money|default:"0" }}</b><span>M-PESA float balance</span></div>
+    <div class="kpi green"><b>{{ total|money|default:"0" }}</b><span>Total treasury (as at now)</span></div>
+    <div class="kpi green"><b>{{ projected|money|default:"0" }}</b><span>Projected treasury (all loans paid, without MMF)</span></div>
+    <div class="kpi red"><b>{{ stats.to_collect|money|default:"0" }}</b><span>Outstanding loans incl. interest</span></div>
+    <div class="kpi amber"><b>{{ interest_not_earned|money|default:"0" }}</b><span>Interest not yet earned</span></div>
+    <div class="kpi green"><b>{{ fy.earned|money|default:"0" }}</b><span>Interest earned &ndash; {{ fy.name }}</span></div>
+    <div class="kpi amber"><b>{{ fy.projected|money|default:"0" }}</b><span>Projected interest &ndash; {{ fy.name }}</span></div>
+    <div class="kpi"><b>{{ grp.mmf|money|default:"0" }}</b><span>Current NCBA MMF balance</span></div>
+    <div class="kpi green"><b>{{ grp.projected|money|default:"0" }}</b><span>Proj. total accounts (all loans paid)</span></div>
+    <div class="kpi"><b>{{ contrib_paid|money|default:"0" }}</b><span>Contributions paid in</span></div>
+  </div>
+  <section class="panel" id="year"><h2>Financial year and dividend</h2>
+    <p>{{ fy.name }} covers <b>{{ fy.loans }}</b> loans borrowed {{ fy.start|date:"j M Y" }} to {% if fy.end %}{{ fy.end|date:"j M Y" }}{% else %}today{% endif %}.
+      Interest earned on those loans that are paid: <b>{{ fy.earned|money|default:"0" }}</b>.
+      Dividend pool ({{ fy.percent|floatformat:"-2" }}%): <b>{{ fy.pool|money|default:"0" }}</b>, shared by <b>{{ fy.sharers }}</b> members =
+      <b>{{ fy.each|money|default:"0" }} each</b> (would be {{ fy.projected_each|money|default:"0" }} each if every loan of the year is paid).</p>
+    <form method="post" class="stack">{% csrf_token %}
+      {{ year_form.non_field_errors }}
+      <div class="form-grid">
+        <label>Name {{ year_form.fy_name }}</label>
+        <label>Year starts {{ year_form.fy_start }}{{ year_form.fy_start.errors }}</label>
+        <label>Year ends (empty = today) {{ year_form.fy_end }}{{ year_form.fy_end.errors }}</label>
+        <label>Dividend % of interest {{ year_form.dividend_percent }}</label>
+      </div>
+      <label style="display:flex;gap:.5rem;align-items:center"><input type="checkbox" name="dividend_published" style="width:auto" {% if year_form.dividend_published.value %}checked{% endif %}> Show the dividend in members' accounts</label>
+      <p class="muted small">Members who have left are excluded by unticking "Shares in the dividend" on their record in Admin &rarr; Clients.</p>
+      <button class="btn" type="submit">Save</button>
+    </form></section>
+
+  <div class="two-col">
+    <section class="panel"><h2>Loan payment compliance</h2>
+      <p class="muted small">All loans, by the number of months they have run or took to pay (as in the workbook).</p>
+      <table class="plain"><thead><tr><th>Paid within</th><th class="n">Loans</th><th class="n">Share</th></tr></thead><tbody>
+      {% for c in compliance %}<tr><td>{{ c.label }}{% if forloop.last %} or more{% endif %}</td><td class="n">{{ c.count }}</td><td class="n">{{ c.pct|floatformat:1 }}%</td></tr>{% endfor %}</tbody></table></section>
+    <section class="panel"><h2>Individual borrowing statistics</h2>
+      <div class="table-scroll"><table class="plain"><thead><tr><th>Name</th><th class="n">Unpaid principal</th><th class="n">Unpaid loan</th><th class="n">Borrowable</th><th class="n">Limit</th></tr></thead><tbody>
+      {% for p in people %}<tr><td>{{ p.client.name|title }}</td><td class="n">{{ p.principal|money_dash }}</td><td class="n">{{ p.owed|money_dash }}</td><td class="n {% if p.borrowable < 0 %}late{% endif %}">{{ p.borrowable|money }}</td><td class="n">{{ p.limit|money }}</td></tr>{% endfor %}</tbody>
+      <tfoot><tr><th>Total</th><th class="n">{{ people_totals.principal|money }}</th><th class="n">{{ people_totals.owed|money }}</th><th></th><th></th></tr></tfoot></table></div>
+      <p class="muted small">Limit = 2 &times; the member's contributions, up to {{ site.borrowing_limit|money }}.</p></section>
+  </div>
+
+  {% for group, items in figures.items %}
+  <section class="panel"><h2>{{ group }} <span class="muted small">(as in the workbook)</span></h2>
+    <div class="table-scroll"><table class="plain"><tbody>{% for f in items %}<tr><td>{{ f.label }}</td><td class="n">{{ f.amount|money }}</td></tr>{% endfor %}</tbody></table></div>
+    <p class="muted small">Copied from the uploaded workbook. Correct any figure in <a href="{% url 'admin:loans_figure_changelist' %}">Admin &rarr; Figures</a>.</p></section>
+  {% endfor %}
+
+  {% for s in snapshots %}
+  <section class="panel"><h2>{{ s.name|title }} <span class="muted small">(copy of the workbook sheet, {{ s.updated_at|date:"j M Y" }})</span></h2>
+    <div class="table-scroll"><table class="plain matrix-sheet"><tbody>{% for row in s.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div></section>
+  {% endfor %}
+</div>
+{% endblock %}
